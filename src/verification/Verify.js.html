@@ -1,0 +1,61 @@
+<script>
+(function () {
+  var result = window.__VERIFY_RESULT__ || { status: 'NOT_VERIFIED', message: 'Unable to verify certificate.', certificate: null };
+  var badge = document.getElementById('statusBadge');
+  var heading = document.getElementById('statusHeading');
+  var message = document.getElementById('statusMessage');
+  var detailsList = document.getElementById('detailsList');
+
+  function addDetail(label, value) {
+    if (!value) return;
+    var row = document.createElement('div');
+    row.className = 'details-row';
+    var dt = document.createElement('dt');
+    dt.textContent = label;
+    var dd = document.createElement('dd');
+    dd.textContent = String(value);
+    row.appendChild(dt);
+    row.appendChild(dd);
+    detailsList.appendChild(row);
+  }
+
+  if (result.status === 'VALID' && result.certificate) {
+    badge.textContent = 'VALID';
+    badge.className = 'status-badge valid';
+    heading.textContent = 'Certificate Verified';
+    message.textContent = result.message || 'This certificate is authentic and currently valid.';
+
+    var c = result.certificate;
+    addDetail('Certificate Status', 'VALID (Active)');
+    addDetail('Certificate Number', c.certificateNumber);
+    addDetail('Participant Name', c.participantName);
+    if (c.ktuId) addDetail('KTU Register Number', c.ktuId);
+    addDetail('Batch', c.batchId);
+    addDetail('Date of Issue', c.issueDate);
+    addDetail('Certificate Type', c.certificateType);
+    detailsList.classList.remove('hidden');
+  } else if (result.status === 'REVOKED' && result.certificate) {
+    badge.textContent = 'REVOKED';
+    badge.className = 'status-badge revoked';
+    heading.textContent = 'Certificate Revoked';
+    message.textContent = result.message || 'This certificate has been revoked by CET IIC.';
+
+    var r = result.certificate;
+    addDetail('Certificate Status', 'REVOKED');
+    addDetail('Certificate Number', r.certificateNumber);
+    addDetail('Participant Name', r.participantName);
+    if (r.ktuId) addDetail('KTU Register Number', r.ktuId);
+    addDetail('Batch', r.batchId);
+    addDetail('Date of Issue', r.issueDate);
+    if (r.revokedAt) addDetail('Revoked At', r.revokedAt);
+    addDetail('Certificate Type', r.certificateType);
+    detailsList.classList.remove('hidden');
+  } else {
+    badge.textContent = 'NOT VERIFIED';
+    badge.className = 'status-badge invalid';
+    heading.textContent = 'Certificate Not Verified';
+    message.textContent = result.message || 'The certificate number or verification token could not be verified.';
+    detailsList.classList.add('hidden');
+  }
+})();
+</script>

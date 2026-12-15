@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CET IIC OSM Certificate Management — Admin Dashboard</title>
+  <?!= include('admin/Admin.css'); ?>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1 class="topbar-title">CET IIC OSM Certificate Management</h1>
+      <div class="topbar-subtitle"><?= programName ?></div>
+    </div>
+    <div class="topbar-meta">
+      <span id="quotaBadge" class="meta-pill">Email Quota: —</span>
+      <span class="meta-pill">Signed in: <?= adminEmail ?></span>
+      <button id="btnRefresh" class="btn btn-light" type="button">Refresh</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden" role="status"></div>
+
+    <!-- KPI Overview -->
+    <section class="kpi-grid" aria-label="Dashboard Overview">
+      <div class="kpi-card"><span class="kpi-label">Total Submissions</span><strong id="kpiTotal" class="kpi-value">0</strong></div>
+      <div class="kpi-card kpi-pending"><span class="kpi-label">Pending</span><strong id="kpiPending" class="kpi-value">0</strong></div>
+      <div class="kpi-card kpi-approved"><span class="kpi-label">Approved</span><strong id="kpiApproved" class="kpi-value">0</strong></div>
+      <div class="kpi-card kpi-rejected"><span class="kpi-label">Rejected</span><strong id="kpiRejected" class="kpi-value">0</strong></div>
+      <div class="kpi-card kpi-generated"><span class="kpi-label">Generated</span><strong id="kpiGenerated" class="kpi-value">0</strong></div>
+      <div class="kpi-card kpi-warn"><span class="kpi-label">Email Failed</span><strong id="kpiEmailFailed" class="kpi-value">0</strong></div>
+      <div class="kpi-card kpi-revoked"><span class="kpi-label">Revoked</span><strong id="kpiRevoked" class="kpi-value">0</strong></div>
+    </section>
+
+    <!-- Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="participants" type="button">Participants</button>
+      <button class="tab-btn" data-tab="certificates" type="button">Issued Certificates</button>
+      <button class="tab-btn" data-tab="reports" type="button">Batch Reports &amp; Recovery</button>
+    </nav>
+
+    <!-- Participants Tab -->
+    <section id="tab-participants" class="tab-panel active">
+      <div class="toolbar">
+        <input id="searchParticipants" class="input" type="search" placeholder="Search name, KTU ID, email, cert #...">
+        <select id="filterBatch" class="select">
+          <option value="ALL">All Batches</option>
+          <option value="OSM-CET Batch 1">OSM-CET Batch 1</option>
+          <option value="OSM-CET Batch 2">OSM-CET Batch 2</option>
+        </select>
+        <select id="filterApproval" class="select">
+          <option value="ALL">All Approval</option>
+          <option value="Pending">Pending</option>
+          <option value="Approved">Approved</option>
+          <option value="Rejected">Rejected</option>
+        </select>
+        <select id="filterGenStatus" class="select">
+          <option value="ALL">All Generation</option>
+          <option value="NOT_GENERATED">NOT_GENERATED</option>
+          <option value="GENERATED">GENERATED</option>
+          <option value="EMAIL_FAILED">EMAIL_FAILED</option>
+          <option value="FAILED">FAILED</option>
+          <option value="REVOKED">REVOKED</option>
+        </select>
+        <button id="btnGenerateBatch" class="btn btn-primary" type="button">Generate Next Approved Batch (Max 5)</button>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Row</th>
+              <th>Participant</th>
+              <th>KTU ID</th>
+              <th>Batch</th>
+              <th>Evidence</th>
+              <th>Approval</th>
+              <th>Generation</th>
+              <th>Certificate</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="participantsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Certificates Tab -->
+    <section id="tab-certificates" class="tab-panel">
+      <div class="toolbar">
+        <input id="searchCertificates" class="input" type="search" placeholder="Search certificate number, name, KTU ID...">
+        <select id="filterCertBatch" class="select">
+          <option value="ALL">All Batches</option>
+          <option value="OSM-CET Batch 1">OSM-CET Batch 1</option>
+          <option value="OSM-CET Batch 2">OSM-CET Batch 2</option>
+        </select>
+        <select id="filterCertValidity" class="select">
+          <option value="ALL">All Validity</option>
+          <option value="ACTIVE">ACTIVE</option>
+          <option value="REVOKED">REVOKED</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Certificate Number</th>
+              <th>Participant</th>
+              <th>KTU ID</th>
+              <th>Batch</th>
+              <th>Issue Date</th>
+              <th>Validity</th>
+              <th>Email</th>
+              <th>PDF / Actions</th>
+            </tr>
+          </thead>
+          <tbody id="certificatesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Reports & Recovery Tab -->
+    <section id="tab-reports" class="tab-panel">
+      <div class="panel-grid">
+        <div class="card">
+          <h3>Batch-wise Statistics</h3>
+          <div id="batchStatsContainer"></div>
+          <div class="card-actions">
+            <button class="btn btn-primary" data-export="ALL" type="button">Download All Batches CSV</button>
+            <button class="btn btn-secondary" data-export="OSM-CET Batch 1" type="button">Download Batch 1 CSV</button>
+            <button class="btn btn-secondary" data-export="OSM-CET Batch 2" type="button">Download Batch 2 CSV</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Recovery &amp; Reconciliation</h3>
+          <p class="muted">
+            Scans for rows stuck in <code>QUEUED</code> / <code>GENERATING</code> after timeouts, synchronizes
+            <code>Certificate Registry</code> records back to <code>Form Responses</code>, and verifies sequence counter alignment.
+          </p>
+          <button id="btnReconcile" class="btn btn-warn" type="button">Run Reconciliation Now</button>
+          <pre id="reconcileOutput" class="log-box hidden"></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <?!= include('admin/Admin.js'); ?>
+</body>
+</html>

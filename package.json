@@ -1,0 +1,18 @@
+{
+  "name": "cet-iic-osm-certificate-system",
+  "version": "1.0.0",
+  "description": "CET IIC 100-Hour OpenStreetMap (OSM) Student Leadership & Master Trainer Camp Certificate Management & Verification System",
+  "private": true,
+  "scripts": {
+    "test": "node tests/run-tests.js && node tests/test-public.js",
+    "test:admin": "node tests/run-tests.js",
+    "test:public": "node tests/test-public.js",
+    "push": "clasp push",
+    "push:public": "cd public && clasp push",
+    "pull": "clasp pull",
+    "status": "clasp status"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

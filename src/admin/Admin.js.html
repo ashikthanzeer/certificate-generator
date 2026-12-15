@@ -1,0 +1,413 @@
+<script>
+(function () {
+  var state = {
+    participants: [],
+    certificates: [],
+    stats: null,
+    busy: false
+  };
+
+  function showToast(msg, isError) {
+    var el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = 'toast ' + (isError ? 'error' : 'success');
+    el.classList.remove('hidden');
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(function () {
+      el.classList.add('hidden');
+    }, 6000);
+  }
+
+  function setBusy(flag) {
+    state.busy = flag;
+    document.querySelectorAll('button').forEach(function (b) {
+      if (b.dataset.alwaysEnabled) return;
+      b.disabled = flag;
+    });
+  }
+
+  function makeBadge(text) {
+    var span = document.createElement('span');
+    var cls = String(text || 'NOT_GENERATED').toLowerCase().replace(/[^a-z0-9_]/g, '');
+    span.className = 'badge badge-' + cls;
+    span.textContent = text || '';
+    return span;
+  }
+
+  function makeButton(label, cls, onClick) {
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn ' + cls;
+    btn.textContent = label;
+    btn.addEventListener('click', onClick);
+    return btn;
+  }
+
+  function renderStats() {
+    var s = state.stats || {};
+    document.getElementById('kpiTotal').textContent = s.totalSubmissions || 0;
+    document.getElementById('kpiPending').textContent = s.pending || 0;
+    document.getElementById('kpiApproved').textContent = s.approved || 0;
+    document.getElementById('kpiRejected').textContent = s.rejected || 0;
+    document.getElementById('kpiGenerated').textContent = s.generated || 0;
+    document.getElementById('kpiEmailFailed').textContent = s.emailFailed || 0;
+    document.getElementById('kpiRevoked').textContent = s.revoked || 0;
+
+    var container = document.getElementById('batchStatsContainer');
+    container.innerHTML = '';
+    var byBatch = s.byBatch || {};
+    var table = document.createElement('table');
+    table.className = 'data-table';
+    table.innerHTML = '<thead><tr><th>Batch</th><th>Total</th><th>Pending</th><th>Approved</th><th>Generated</th><th>Email Failed</th><th>Revoked</th></tr></thead>';
+    var tbody = document.createElement('tbody');
+    Object.keys(byBatch).forEach(function (batchName) {
+      var b = byBatch[batchName];
+      var tr = document.createElement('tr');
+      [batchName, b.total, b.pending, b.approved, b.generated, b.emailFailed, b.revoked].forEach(function (val) {
+        var td = document.createElement('td');
+        td.textContent = String(val);
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+
+  function renderParticipants() {
+    var tbody = document.getElementById('participantsBody');
+    tbody.innerHTML = '';
+
+    var q = document.getElementById('searchParticipants').value.trim().toLowerCase();
+    var batch = document.getElementById('filterBatch').value;
+    var approval = document.getElementById('filterApproval').value;
+    var gen = document.getElementById('filterGenStatus').value;
+
+    var filtered = state.participants.filter(function (p) {
+      if (batch !== 'ALL' && p.batchId !== batch) return false;
+      if (approval !== 'ALL' && p.approvalStatus !== approval) return false;
+      if (gen !== 'ALL' && p.generationStatus !== gen) return false;
+      if (q) {
+        var hay = [p.name, p.ktuId, p.email, p.certificateNumber, p.batchId].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      var emptyTr = document.createElement('tr');
+      var emptyTd = document.createElement('td');
+      emptyTd.colSpan = 9;
+      emptyTd.textContent = 'No matching participants found.';
+      emptyTr.appendChild(emptyTd);
+      tbody.appendChild(emptyTr);
+      return;
+    }
+
+    filtered.forEach(function (p) {
+      var tr = document.createElement('tr');
+
+      var tdRow = document.createElement('td');
+      tdRow.textContent = String(p.rowNumber);
+      tr.appendChild(tdRow);
+
+      var tdName = document.createElement('td');
+      var strong = document.createElement('strong');
+      strong.textContent = p.name || '(Missing Name)';
+      tdName.appendChild(strong);
+      var subEmail = document.createElement('div');
+      subEmail.className = 'subtext';
+      subEmail.textContent = p.email || '';
+      tdName.appendChild(subEmail);
+      if (p.adminNote) {
+        var subNote = document.createElement('div');
+        subNote.className = 'subtext';
+        subNote.textContent = 'Note: ' + p.adminNote;
+        tdName.appendChild(subNote);
+      }
+      tr.appendChild(tdName);
+
+      var tdKtu = document.createElement('td');
+      tdKtu.textContent = p.ktuId || '—';
+      tr.appendChild(tdKtu);
+
+      var tdBatch = document.createElement('td');
+      tdBatch.textContent = p.batchId || '—';
+      tr.appendChild(tdBatch);
+
+      var tdEv = document.createElement('td');
+      if (p.evidenceUrl && /^https?:\/\//i.test(p.evidenceUrl)) {
+        var link = document.createElement('a');
+        link.href = p.evidenceUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'btn btn-secondary';
+        link.textContent = 'View';
+        tdEv.appendChild(link);
+      } else {
+        tdEv.textContent = '—';
+      }
+      tr.appendChild(tdEv);
+
+      var tdApp = document.createElement('td');
+      tdApp.appendChild(makeBadge(p.approvalStatus));
+      tr.appendChild(tdApp);
+
+      var tdGen = document.createElement('td');
+      tdGen.appendChild(makeBadge(p.generationStatus));
+      if (p.lastError) {
+        var errDiv = document.createElement('div');
+        errDiv.className = 'errtext';
+        errDiv.textContent = p.lastError;
+        tdGen.appendChild(errDiv);
+      }
+      tr.appendChild(tdGen);
+
+      var tdCert = document.createElement('td');
+      if (p.certificateNumber) {
+        var certDiv = document.createElement('div');
+        certDiv.textContent = p.certificateNumber;
+        tdCert.appendChild(certDiv);
+        if (p.pdfUrl && /^https?:\/\//i.test(p.pdfUrl)) {
+          var pdfLink = document.createElement('a');
+          pdfLink.href = p.pdfUrl;
+          pdfLink.target = '_blank';
+          pdfLink.rel = 'noopener noreferrer';
+          pdfLink.textContent = 'Open PDF';
+          tdCert.appendChild(pdfLink);
+        }
+      } else {
+        tdCert.textContent = '—';
+      }
+      tr.appendChild(tdCert);
+
+      var tdAct = document.createElement('td');
+      var wrap = document.createElement('div');
+      wrap.className = 'actions-col';
+
+      if (p.approvalStatus !== 'Approved') {
+        wrap.appendChild(makeButton('Approve', 'btn-success', function () {
+          var note = window.prompt('Optional approval note for ' + p.name + ':', p.adminNote || '');
+          if (note === null) return;
+          callServer('adminSetApprovalStatus', [p.rowNumber, 'Approved', note], 'Approved ' + p.name);
+        }));
+      }
+
+      if (p.approvalStatus !== 'Rejected' && p.generationStatus !== 'GENERATED' && p.generationStatus !== 'EMAIL_FAILED') {
+        wrap.appendChild(makeButton('Reject', 'btn-secondary', function () {
+          var note = window.prompt('Optional rejection reason for ' + p.name + ':', p.adminNote || '');
+          if (note === null) return;
+          callServer('adminSetApprovalStatus', [p.rowNumber, 'Rejected', note], 'Rejected ' + p.name);
+        }));
+      }
+
+      if (p.approvalStatus === 'Approved' && (p.generationStatus === 'NOT_GENERATED' || p.generationStatus === 'FAILED')) {
+        wrap.appendChild(makeButton('Generate', 'btn-primary', function () {
+          if (!window.confirm('Generate and email certificate for ' + p.name + ' (' + p.ktuId + ')?')) return;
+          callServer('adminGenerateCertificate', [p.rowNumber], 'Certificate processed for ' + p.name);
+        }));
+      }
+
+      if (p.generationStatus === 'EMAIL_FAILED') {
+        wrap.appendChild(makeButton('Retry Email', 'btn-warn', function () {
+          callServer('adminRetryEmail', [p.rowNumber], 'Retried email for ' + p.name);
+        }));
+      }
+
+      tdAct.appendChild(wrap);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function renderCertificates() {
+    var tbody = document.getElementById('certificatesBody');
+    tbody.innerHTML = '';
+
+    var q = document.getElementById('searchCertificates').value.trim().toLowerCase();
+    var batch = document.getElementById('filterCertBatch').value;
+    var validity = document.getElementById('filterCertValidity').value;
+
+    var filtered = state.certificates.filter(function (c) {
+      if (batch !== 'ALL' && c.batchId !== batch) return false;
+      if (validity !== 'ALL' && c.validityStatus !== validity) return false;
+      if (q) {
+        var hay = [c.certificateNumber, c.participantName, c.ktuId, c.email].join(' ').toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 8;
+      td.textContent = 'No issued certificates match the current filter.';
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+      return;
+    }
+
+    filtered.forEach(function (c) {
+      var tr = document.createElement('tr');
+      [c.certificateNumber, c.participantName, c.ktuId, c.batchId, c.issueDate].forEach(function (val) {
+        var td = document.createElement('td');
+        td.textContent = val || '—';
+        tr.appendChild(td);
+      });
+
+      var tdVal = document.createElement('td');
+      tdVal.appendChild(makeBadge(c.validityStatus));
+      if (c.revocationReason) {
+        var rDiv = document.createElement('div');
+        rDiv.className = 'errtext';
+        rDiv.textContent = 'Reason: ' + c.revocationReason;
+        tdVal.appendChild(rDiv);
+      }
+      tr.appendChild(tdVal);
+
+      var tdEmail = document.createElement('td');
+      tdEmail.appendChild(makeBadge(c.emailStatus));
+      tr.appendChild(tdEmail);
+
+      var tdAct = document.createElement('td');
+      var wrap = document.createElement('div');
+      wrap.className = 'actions-col';
+      if (c.pdfUrl && /^https?:\/\//i.test(c.pdfUrl)) {
+        var link = document.createElement('a');
+        link.href = c.pdfUrl;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.className = 'btn btn-secondary';
+        link.textContent = 'Open PDF';
+        wrap.appendChild(link);
+      }
+      if (c.validityStatus === 'ACTIVE') {
+        wrap.appendChild(makeButton('Revoke', 'btn-danger', function () {
+          var reason = window.prompt('Enter mandatory revocation reason for ' + c.certificateNumber + ':');
+          if (!reason || !reason.trim()) return;
+          callServer('adminRevokeCertificate', [c.certificateNumber, reason.trim()], 'Revoked ' + c.certificateNumber);
+        }));
+      }
+      tdAct.appendChild(wrap);
+      tr.appendChild(tdAct);
+      tbody.appendChild(tr);
+    });
+  }
+
+  function callServer(fnName, args, successMsg) {
+    if (state.busy) return;
+    setBusy(true);
+    var runner = google.script.run
+      .withSuccessHandler(function (res) {
+        setBusy(false);
+        showToast(successMsg || 'Operation completed.', false);
+        loadDashboard();
+      })
+      .withFailureHandler(function (err) {
+        setBusy(false);
+        showToast(err && err.message ? err.message : String(err), true);
+      });
+    runner[fnName].apply(runner, args || []);
+  }
+
+  function loadDashboard() {
+    setBusy(true);
+    google.script.run
+      .withSuccessHandler(function (data) {
+        setBusy(false);
+        state.participants = data.participants || [];
+        state.certificates = data.certificates || [];
+        state.stats = data.stats || null;
+        if (data.remainingEmailQuota !== null && data.remainingEmailQuota !== undefined) {
+          document.getElementById('quotaBadge').textContent = 'Email Quota: ' + data.remainingEmailQuota;
+        }
+        renderStats();
+        renderParticipants();
+        renderCertificates();
+      })
+      .withFailureHandler(function (err) {
+        setBusy(false);
+        showToast(err && err.message ? err.message : String(err), true);
+      })
+      .adminGetDashboardData('ALL');
+  }
+
+  // Event bindings
+  document.querySelectorAll('.tab-btn').forEach(function (btn) {
+    btn.dataset.alwaysEnabled = 'true';
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+      document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
+      btn.classList.add('active');
+      document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+    });
+  });
+
+  ['searchParticipants', 'filterBatch', 'filterApproval', 'filterGenStatus'].forEach(function (id) {
+    document.getElementById(id).addEventListener('input', renderParticipants);
+    document.getElementById(id).addEventListener('change', renderParticipants);
+  });
+
+  ['searchCertificates', 'filterCertBatch', 'filterCertValidity'].forEach(function (id) {
+    document.getElementById(id).addEventListener('input', renderCertificates);
+    document.getElementById(id).addEventListener('change', renderCertificates);
+  });
+
+  document.getElementById('btnRefresh').addEventListener('click', loadDashboard);
+
+  document.getElementById('btnGenerateBatch').addEventListener('click', function () {
+    var batch = document.getElementById('filterBatch').value;
+    if (!window.confirm('Generate certificates for up to 5 approved, unissued participants (' + batch + ')?')) return;
+    callServer('adminGeneratePendingBatch', [batch], 'Batch certificate generation finished.');
+  });
+
+  document.getElementById('btnReconcile').addEventListener('click', function () {
+    if (state.busy) return;
+    setBusy(true);
+    google.script.run
+      .withSuccessHandler(function (summary) {
+        setBusy(false);
+        var out = document.getElementById('reconcileOutput');
+        out.textContent = JSON.stringify(summary, null, 2);
+        out.classList.remove('hidden');
+        showToast('Reconciliation complete.', false);
+        loadDashboard();
+      })
+      .withFailureHandler(function (err) {
+        setBusy(false);
+        showToast(err && err.message ? err.message : String(err), true);
+      })
+      .adminRunReconciliation();
+  });
+
+  document.querySelectorAll('[data-export]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var batch = btn.dataset.export;
+      if (state.busy) return;
+      setBusy(true);
+      google.script.run
+        .withSuccessHandler(function (res) {
+          setBusy(false);
+          var blob = new Blob([res.csv], { type: 'text/csv;charset=utf-8;' });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement('a');
+          a.href = url;
+          a.download = res.filename;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          showToast('Downloaded ' + res.filename, false);
+        })
+        .withFailureHandler(function (err) {
+          setBusy(false);
+          showToast(err && err.message ? err.message : String(err), true);
+        })
+        .adminExportBatchCsv(batch);
+    });
+  });
+
+  loadDashboard();
+})();
+</script>

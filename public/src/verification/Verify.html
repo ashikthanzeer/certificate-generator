@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Certificate Verification — CET Innovation Centre (CET IIC)</title>
+  <?!= include('verification/Verify.css'); ?>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="brand-header" role="banner">
+      <div class="brand-org">College of Engineering Trivandrum (CET)</div>
+      <div class="brand-sub">CET Innovation Centre (CET IIC) &bull; Institution's Innovation Council (IIC)</div>
+      <div class="brand-program">100-Hour OpenStreetMap (OSM) Student Leadership &amp; Master Trainer Camp</div>
+    </header>
+
+    <main class="main-card" role="main">
+      <div class="intro-block">
+        <h1 class="page-title">Certificate Verification</h1>
+        <p class="intro-text">
+          Verify the authenticity of digital certificates issued by the CET Innovation Centre (CET IIC).
+          Scan the QR code printed on the certificate for instant verification, or enter the Certificate Number below.
+        </p>
+      </div>
+
+      <!-- Verification Result Panel (hidden on clean landing page until verified) -->
+      <section id="resultSection" class="result-panel hidden" aria-live="polite" aria-atomic="true">
+        <div class="result-header">
+          <span id="statusBadge" class="status-badge">STATUS</span>
+          <h2 id="statusHeading" class="status-heading"></h2>
+        </div>
+        <p id="statusMessage" class="status-message"></p>
+        <dl id="detailsList" class="details-list hidden"></dl>
+      </section>
+
+      <!-- Manual Verification Form -->
+      <section class="form-section" aria-labelledby="formHeading">
+        <h2 id="formHeading" class="section-heading">Verify a Certificate</h2>
+        <form id="verifyForm" class="verify-form" novalidate>
+          <div class="field-group">
+            <label for="certNumberInput" class="field-label">Certificate Number</label>
+            <input
+              id="certNumberInput"
+              name="certNumber"
+              type="text"
+              class="field-input"
+              placeholder="e.g. CET/IIC/OSM/2026/0001"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="80"
+              required
+            >
+            <div class="field-hint">
+              Enter the exact Certificate Number printed at the top-left of the certificate.
+            </div>
+          </div>
+
+          <div id="formError" class="form-error hidden" role="alert"></div>
+
+          <div class="form-actions">
+            <button id="verifyBtn" type="submit" class="btn-primary">Verify Certificate</button>
+            <button id="clearBtn" type="button" class="btn-secondary">Clear</button>
+          </div>
+        </form>
+      </section>
+    </main>
+
+    <footer class="page-footer" role="contentinfo">
+      Official Public Certificate Verification Portal &mdash; CET Innovation Centre (CET IIC), College of Engineering Trivandrum
+    </footer>
+  </div>
+
+  <script>
+    window.__INITIAL_STATE__ = <?!= initialStateJson ?>;
+  </script>
+  <?!= include('verification/Verify.js'); ?>
+</body>
+</html>

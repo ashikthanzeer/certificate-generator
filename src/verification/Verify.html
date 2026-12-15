@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CET IIC Certificate Verification</title>
+  <?!= include('verification/Verify.css'); ?>
+</head>
+<body>
+  <main class="verify-container">
+    <header class="brand-header">
+      <div class="brand-title">College of Engineering Trivandrum (CET)</div>
+      <div class="brand-subtitle">CET Innovation Centre (CET IIC) &bull; Institution's Innovation Council</div>
+      <div class="brand-program">100-Hour OpenStreetMap (OSM) Student Leadership &amp; Master Trainer Camp</div>
+    </header>
+
+    <section id="verifyCard" class="verify-card" aria-live="polite">
+      <div id="statusBadge" class="status-badge">Checking...</div>
+      <h1 id="statusHeading" class="status-heading">Verifying Certificate</h1>
+      <p id="statusMessage" class="status-message"></p>
+
+      <dl id="detailsList" class="details-list hidden"></dl>
+    </section>
+
+    <footer class="verify-footer">
+      Official Digital Certificate Verification Portal &mdash; CET Innovation Centre (CET IIC)
+    </footer>
+  </main>
+
+  <script>
+    window.__VERIFY_RESULT__ = <?!= resultJson ?>;
+  </script>
+  <?!= include('verification/Verify.js'); ?>
+</body>
+</html>

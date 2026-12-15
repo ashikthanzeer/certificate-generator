@@ -1,0 +1,18 @@
+# Clasp local credentials & project binding
+.clasp.json
+.clasprc.json
+
+# Node & test artifacts
+node_modules/
+npm-debug.log*
+coverage/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temporary local exports
+*.tmp
+*.pdf

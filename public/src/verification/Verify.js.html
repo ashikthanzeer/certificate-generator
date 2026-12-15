@@ -1,0 +1,144 @@
+<script>
+(function () {
+  var initial = window.__INITIAL_STATE__ || { hasQuery: false, prefillCertNumber: '', result: null };
+
+  var resultSection = document.getElementById('resultSection');
+  var statusBadge = document.getElementById('statusBadge');
+  var statusHeading = document.getElementById('statusHeading');
+  var statusMessage = document.getElementById('statusMessage');
+  var detailsList = document.getElementById('detailsList');
+
+  var verifyForm = document.getElementById('verifyForm');
+  var certInput = document.getElementById('certNumberInput');
+  var formError = document.getElementById('formError');
+  var verifyBtn = document.getElementById('verifyBtn');
+  var clearBtn = document.getElementById('clearBtn');
+
+  function addDetail(label, value) {
+    if (!value) return;
+    var row = document.createElement('div');
+    row.className = 'details-row';
+    var dt = document.createElement('dt');
+    dt.textContent = label;
+    var dd = document.createElement('dd');
+    dd.textContent = String(value);
+    row.appendChild(dt);
+    row.appendChild(dd);
+    detailsList.appendChild(row);
+  }
+
+  function showFormError(msg) {
+    if (!msg) {
+      formError.textContent = '';
+      formError.classList.add('hidden');
+      return;
+    }
+    formError.textContent = msg;
+    formError.classList.remove('hidden');
+  }
+
+  function setLoading(isLoading) {
+    verifyBtn.disabled = isLoading;
+    clearBtn.disabled = isLoading;
+    verifyBtn.textContent = isLoading ? 'Verifying...' : 'Verify Certificate';
+  }
+
+  function renderResult(result) {
+    detailsList.innerHTML = '';
+    resultSection.classList.remove('hidden', 'state-valid', 'state-revoked', 'state-invalid');
+
+    if (result && result.status === 'VALID' && result.certificate) {
+      var c = result.certificate;
+      resultSection.classList.add('state-valid');
+      statusBadge.textContent = 'VALID';
+      statusBadge.className = 'status-badge valid';
+      statusHeading.textContent = 'Authentic Certificate';
+      statusMessage.textContent = result.message || 'This certificate is authentic and currently valid.';
+
+      addDetail('Validity Status', 'VALID');
+      addDetail('Participant Name', c.participantName);
+      addDetail('Certificate Number', c.certificateNumber);
+      if (c.ktuId) addDetail('KTU Register Number', c.ktuId);
+      addDetail('Date of Issue', c.issueDate);
+      addDetail('Batch', c.batchId);
+      addDetail('Certificate Type', c.certificateType);
+      detailsList.classList.remove('hidden');
+      return;
+    }
+
+    if (result && result.status === 'REVOKED' && result.certificate) {
+      var r = result.certificate;
+      resultSection.classList.add('state-revoked');
+      statusBadge.textContent = 'REVOKED';
+      statusBadge.className = 'status-badge revoked';
+      statusHeading.textContent = 'Certificate Revoked';
+      statusMessage.textContent = result.message || 'This certificate was issued but has subsequently been revoked.';
+
+      addDetail('Validity Status', 'REVOKED');
+      addDetail('Participant Name', r.participantName);
+      addDetail('Certificate Number', r.certificateNumber);
+      if (r.ktuId) addDetail('KTU Register Number', r.ktuId);
+      addDetail('Date of Issue', r.issueDate);
+      addDetail('Batch', r.batchId);
+      if (r.revokedAt) addDetail('Revoked At', r.revokedAt);
+      addDetail('Certificate Type', r.certificateType);
+      detailsList.classList.remove('hidden');
+      return;
+    }
+
+    resultSection.classList.add('state-invalid');
+    statusBadge.textContent = 'NOT VERIFIED';
+    statusBadge.className = 'status-badge invalid';
+    statusHeading.textContent = 'Certificate Not Verified';
+    statusMessage.textContent =
+      (result && result.message) || 'No matching certificate could be verified.';
+    detailsList.classList.add('hidden');
+  }
+
+  // Hydrate initial state from QR URL if present (never pre-fills secret token)
+  if (initial.prefillCertNumber) {
+    certInput.value = initial.prefillCertNumber;
+  }
+  if (initial.hasQuery && initial.result) {
+    renderResult(initial.result);
+  }
+
+  verifyForm.addEventListener('submit', function (evt) {
+    evt.preventDefault();
+    showFormError('');
+
+    var certNumber = certInput.value.trim();
+
+    if (!certNumber) {
+      showFormError('Please enter a Certificate Number.');
+      return;
+    }
+
+    if (typeof google === 'undefined' || !google.script || !google.script.run) {
+      showFormError('Verification service is unavailable in this preview context.');
+      return;
+    }
+
+    setLoading(true);
+    google.script.run
+      .withSuccessHandler(function (res) {
+        setLoading(false);
+        renderResult(res);
+        resultSection.scrollIntoView({ behavior: 'auto', block: 'nearest' });
+      })
+      .withFailureHandler(function () {
+        setLoading(false);
+        showFormError('Unable to reach the verification service. Please try again.');
+      })
+      .verifyCertificatePublic(certNumber);
+  });
+
+  clearBtn.addEventListener('click', function () {
+    certInput.value = '';
+    showFormError('');
+    resultSection.classList.add('hidden');
+    detailsList.innerHTML = '';
+    certInput.focus();
+  });
+})();
+</script>
