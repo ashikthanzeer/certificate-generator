@@ -583,13 +583,16 @@ test('23. Failed PDF conversion reserves certificate number on row and retry reu
   assert.strictEqual(env.sentEmails.length, 1);
 });
 
-// 24. Google-Docs-compatible template variant works seamlessly with TemplateService
-test('24. Google-Docs-compatible DOCX variant populates cleanly, preserves media/text, and uses table borders + inline drawings', () => {
+// 24. Google-Docs-compatible template variant works seamlessly with TemplateService (when present)
+test('24. Google-Docs-compatible DOCX variant populates cleanly if present in templates/', () => {
+  const gdocsPath = path.join(__dirname, '..', 'templates', 'Certificate Format - Google Docs Compatible.docx');
+  if (!fs.existsSync(gdocsPath)) {
+    return; // Optional variant removed after switching to direct PDF stamping
+  }
   const env = createGasTestEnv();
   const origBuf = fs.readFileSync(path.join(__dirname, '..', 'Certificate Format.docx'));
   const origEntries = new Map(unzipBuffer(origBuf).map((e) => [e.name, e.data]));
 
-  const gdocsPath = path.join(__dirname, '..', 'templates', 'Certificate Format - Google Docs Compatible.docx');
   const gdocsBuf = fs.readFileSync(gdocsPath);
   const gdocsBlob = env.ctx.Utilities.newBlob(
     Array.from(gdocsBuf).map((b) => (b > 127 ? b - 256 : b)),

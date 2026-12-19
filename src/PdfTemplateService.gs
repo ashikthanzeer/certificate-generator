@@ -8,20 +8,20 @@
 
 var PdfTemplateService = (function () {
   // Exact A4 landscape layout coordinates (in PDF points, origin bottom-left)
-  // measured directly from Certificate Format - One Page.pdf (MediaBox 841.89 x 595.30 pt)
+  // measured directly from templates/Certificate Format - One Page.pdf (MediaBox 841.75 x 595.5 pt)
   var LAYOUT = {
-    CENTER_X: 420.945,
+    CENTER_X: 420.875,
     BAR_BG_RGB: '0.917647 0.945098 0.972549', // #EAF1F8
     NAVY_RGB: '0.105882 0.211765 0.364706',   // #1B365D
     GREEN_RGB: '0.082353 0.450980 0.278431',  // #157347
     GRAY_RGB: '0.266667 0.266667 0.266667',   // #444444
     WHITE_RGB: '1 1 1',
 
-    CERT_NO: { coverX: 40.5, coverY: 528.0, coverW: 260.0, coverH: 13.0, textX: 43.8, textY: 531.203, fontSize: 9.5 },
-    ISSUE_DATE: { coverX: 610.0, coverY: 528.0, coverW: 191.5, coverH: 13.0, rightX: 798.0, textY: 531.203, fontSize: 9.5 },
-    NAME: { coverX: 60.0, coverY: 318.0, coverW: 722.0, coverH: 22.0, textY: 323.353, fontSize: 16, minFontSize: 11.5, maxWidth: 680 },
-    KTU: { coverX: 200.0, coverY: 299.5, coverW: 442.0, coverH: 17.5, textY: 304.453, fontSize: 12 },
-    QR: { coverX: 361.0, coverY: 94.0, coverW: 80.5, coverH: 79.0, x: 364.2, y: 96.5, size: 74.0 }
+    CERT_NO: { coverX: 40.5, coverY: 527.5, coverW: 260.0, coverH: 12.2, textX: 43.525, textY: 531.22, fontSize: 9.5 },
+    ISSUE_DATE: { coverX: 610.0, coverY: 527.5, coverW: 191.5, coverH: 12.2, rightX: 798.22, textY: 531.22, fontSize: 9.5 },
+    NAME: { coverX: 60.0, coverY: 308.0, coverW: 722.0, coverH: 22.0, textY: 312.88, fontSize: 16, minFontSize: 11.5, maxWidth: 680 },
+    KTU: { coverX: 200.0, coverY: 287.5, coverW: 442.0, coverH: 17.0, textY: 292.38, fontSize: 12 },
+    QR: { coverX: 350.0, coverY: 77.5, coverW: 102.0, coverH: 100.5, x: 354.0, y: 80.5, size: 94.0 }
   };
 
   // Approximate character width ratios (em units) for standard PDF Type1 fonts
@@ -140,8 +140,92 @@ var PdfTemplateService = (function () {
   }
 
   /**
+   * Finds the matching closing ">>" index for a PDF dictionary starting at startIdx ("<<").
+   * @param {string} str
+   * @param {number} startIdx
+   * @return {number} index just past the closing ">>", or -1 if unbalanced
+   */
+  function findBalancedDictEnd_(str, startIdx) {
+    var depth = 0;
+    for (var i = startIdx; i < str.length - 1; i++) {
+      var c0 = str.charCodeAt(i);
+      var c1 = str.charCodeAt(i + 1);
+      if (c0 === 0x3c && c1 === 0x3c) { // <<
+        depth++;
+        i++;
+      } else if (c0 === 0x3e && c1 === 0x3e) { // >>
+        depth--;
+        i++;
+        if (depth === 0) return i + 1;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * Finds a PDF indirect object's balanced dictionary body by object ID.
+   * @param {string} pdfStr
+   * @param {number} objId
+   * @return {string|null}
+   */
+  function readObjectDict_(pdfStr, objId) {
+    var re = new RegExp('\\b' + objId + '\\s+0\\s+obj\\s*<<');
+    var m = re.exec(pdfStr);
+    if (!m) return null;
+    var dictStart = m.index + m[0].length - 2;
+    var dictEnd = findBalancedDictEnd_(pdfStr, dictStart);
+    if (dictEnd === -1) return null;
+    return pdfStr.slice(dictStart, dictEnd);
+  }
+
+  /**
+   * Locates Page 1's object ID and full balanced dictionary (handles nested inline dicts).
+   * @param {string} pdfStr
+   * @return {{ objId: number, dict: string }|null}
+   */
+  function findFirstPageObject_(pdfStr) {
+    var objRe = /\b(\d+)\s+0\s+obj\s*<</g;
+    var m;
+    while ((m = objRe.exec(pdfStr)) !== null) {
+      var dictStart = m.index + m[0].length - 2;
+      var dictEnd = findBalancedDictEnd_(pdfStr, dictStart);
+      if (dictEnd === -1) continue;
+      var dict = pdfStr.slice(dictStart, dictEnd);
+      if (/\/Type\s*\/Page\b(?!s)/.test(dict)) {
+        return { objId: parseInt(m[1], 10), dict: dict };
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Extracts a named sub-dictionary entry from a PDF dictionary (supports BOTH inline <<...>> and indirect N 0 R).
+   * @param {string} dict
+   * @param {string} keyName e.g. 'Resources', 'Font', 'XObject'
+   * @return {{ kind: 'indirect'|'inline'|'missing', objId?: number, start?: number, end?: number, dict?: string }}
+   */
+  function findDictEntry_(dict, keyName) {
+    var refRe = new RegExp('\\/' + keyName + '\\s+(\\d+)\\s+0\\s+R\\b');
+    var refMatch = refRe.exec(dict);
+    if (refMatch) {
+      return { kind: 'indirect', objId: parseInt(refMatch[1], 10) };
+    }
+    var inlineRe = new RegExp('\\/' + keyName + '\\s*<<');
+    var inlineMatch = inlineRe.exec(dict);
+    if (inlineMatch) {
+      var start = inlineMatch.index + inlineMatch[0].length - 2;
+      var end = findBalancedDictEnd_(dict, start);
+      if (end !== -1) {
+        return { kind: 'inline', start: start, end: end, dict: dict.slice(start, end) };
+      }
+    }
+    return { kind: 'missing' };
+  }
+
+  /**
    * Stamps dynamic participant fields and a freshly generated QR code onto a copy of the
    * authoritative PDF template via a standards-compliant PDF incremental update.
+   * Supports both indirect (Google Docs / PDF.js) and inline (Microsoft Word) /Resources, /Font, and /XObject dicts.
    * @param {GoogleAppsScript.Base.Blob} templatePdfBlob
    * @param {{
    *   certificateNumber: string,
@@ -184,37 +268,27 @@ var PdfTemplateService = (function () {
     var nextObjId = parseInt(sizeMatch[1], 10);
     var rootRef = rootMatch[1];
 
-    // 2. Locate Page 1 object (strictly bounded within a single obj..endobj block)
-    var pageMatch = baseLatin1.match(/\b(\d+)\s+0\s+obj\s*(<<(?:(?!endobj)[\s\S])*?\/Type\s*\/Page\b(?!s)(?:(?!endobj)[\s\S])*?>>)\s*endobj/);
-    if (!pageMatch) {
+    // 2. Locate Page 1 object (supports nested inline /Resources, /Font, and /XObject dicts)
+    var pageInfo = findFirstPageObject_(baseLatin1);
+    if (!pageInfo) {
       throw new Error('Could not locate Page 1 object in PDF template.');
     }
-    var pageObjId = parseInt(pageMatch[1], 10);
-    var pageDict = pageMatch[2];
+    var pageObjId = pageInfo.objId;
+    var pageDict = pageInfo.dict;
 
-    var resRefMatch = pageDict.match(/\/Resources\s+(\d+)\s+0\s+R/);
-    if (!resRefMatch) {
-      throw new Error('Could not locate /Resources indirect reference on Page 1.');
+    var resEntry = findDictEntry_(pageDict, 'Resources');
+    if (resEntry.kind === 'missing') {
+      throw new Error('Could not locate /Resources dictionary on Page 1.');
     }
-    var resObjId = parseInt(resRefMatch[1], 10);
-    var resObjRegex = new RegExp('\\b' + resObjId + '\\s+0\\s+obj\\s*(<<(?:(?!endobj)[\\s\\S])*?>>)\\s*endobj');
-    var resMatch = baseLatin1.match(resObjRegex);
-    if (!resMatch) {
-      throw new Error('Could not locate Resources object ' + resObjId + ' in PDF template.');
+    var resObjId = resEntry.kind === 'indirect' ? resEntry.objId : null;
+    var resDict = resEntry.kind === 'indirect' ? readObjectDict_(baseLatin1, resObjId) : resEntry.dict;
+    if (!resDict) {
+      throw new Error('Could not read /Resources dictionary for Page 1.');
     }
-    var resDict = resMatch[1];
 
-    var fontRefMatch = resDict.match(/\/Font\s+(\d+)\s+0\s+R/);
-    if (!fontRefMatch) {
-      throw new Error('Could not locate /Font indirect reference inside Resources object.');
-    }
-    var fontObjId = parseInt(fontRefMatch[1], 10);
-    var fontObjRegex = new RegExp('\\b' + fontObjId + '\\s+0\\s+obj\\s*(<<(?:(?!endobj)[\\s\\S])*?>>)\\s*endobj');
-    var fontMatch = baseLatin1.match(fontObjRegex);
-    if (!fontMatch) {
-      throw new Error('Could not locate Font dictionary object ' + fontObjId + ' in PDF template.');
-    }
-    var fontDict = fontMatch[1];
+    var fontEntry = findDictEntry_(resDict, 'Font');
+    var fontObjId = fontEntry.kind === 'indirect' ? fontEntry.objId : null;
+    var fontDict = fontEntry.kind === 'indirect' ? readObjectDict_(baseLatin1, fontObjId) : (fontEntry.kind === 'inline' ? fontEntry.dict : null);
 
     // 3. Allocate new object IDs for standard fonts, QR 1-bit XObject, and overlay content stream
     var fontHelvId = nextObjId++;
@@ -282,7 +356,7 @@ var PdfTemplateService = (function () {
       'Q'
     ].join('\n');
 
-    // 6. Build updated Page, Resources, and Font dictionaries
+    // 6. Build updated Page, Resources, Font, and XObject dictionaries (handling inline OR indirect)
     var updatedPageDict = pageDict;
     if (/\/Contents\s*\[/.test(updatedPageDict)) {
       updatedPageDict = updatedPageDict.replace(/(\/Contents\s*\[[^\]]*)\]/, '$1 ' + overlayStreamId + ' 0 R]');
@@ -292,17 +366,37 @@ var PdfTemplateService = (function () {
       throw new Error('Could not locate /Contents entry on Page 1.');
     }
 
+    var fontAdditions = ' /FHelv ' + fontHelvId + ' 0 R /FHelvB ' + fontHelvBId + ' 0 R /FTimesB ' + fontTimesBId + ' 0 R ';
     var updatedResDict = resDict;
-    if (/\/XObject\s*<</.test(updatedResDict)) {
-      updatedResDict = updatedResDict.replace(/(\/XObject\s*<<)/, '$1/ImQR ' + qrImgId + ' 0 R ');
+    var updatedFontDict = null;
+
+    if (fontEntry.kind === 'indirect') {
+      updatedFontDict = fontDict.replace(/>>\s*$/, fontAdditions + '>>');
+    } else if (fontEntry.kind === 'inline') {
+      var newInlineFont = fontEntry.dict.replace(/>>\s*$/, fontAdditions + '>>');
+      updatedResDict = updatedResDict.slice(0, fontEntry.start) + newInlineFont + updatedResDict.slice(fontEntry.end);
     } else {
-      updatedResDict = updatedResDict.replace(/>>\s*$/, '/XObject<</ImQR ' + qrImgId + ' 0 R>>>>');
+      updatedResDict = updatedResDict.replace(/>>\s*$/, ' /Font<<' + fontAdditions + '>>>>');
     }
 
-    var updatedFontDict = fontDict.replace(
-      />>\s*$/,
-      ' /FHelv ' + fontHelvId + ' 0 R /FHelvB ' + fontHelvBId + ' 0 R /FTimesB ' + fontTimesBId + ' 0 R >>'
-    );
+    var xobjEntry = findDictEntry_(updatedResDict, 'XObject');
+    var updatedXobjDict = null;
+    var xobjObjId = null;
+    if (xobjEntry.kind === 'indirect') {
+      xobjObjId = xobjEntry.objId;
+      var origXobj = readObjectDict_(baseLatin1, xobjObjId);
+      updatedXobjDict = origXobj ? origXobj.replace(/>>\s*$/, ' /ImQR ' + qrImgId + ' 0 R >>') : null;
+    } else if (xobjEntry.kind === 'inline') {
+      var newInlineXobj = xobjEntry.dict.replace(/>>\s*$/, ' /ImQR ' + qrImgId + ' 0 R >>');
+      updatedResDict = updatedResDict.slice(0, xobjEntry.start) + newInlineXobj + updatedResDict.slice(xobjEntry.end);
+    } else {
+      updatedResDict = updatedResDict.replace(/>>\s*$/, ' /XObject<</ImQR ' + qrImgId + ' 0 R>>>>');
+    }
+
+    if (resEntry.kind === 'inline') {
+      var refreshedResEntry = findDictEntry_(updatedPageDict, 'Resources');
+      updatedPageDict = updatedPageDict.slice(0, refreshedResEntry.start) + updatedResDict + updatedPageDict.slice(refreshedResEntry.end);
+    }
 
     // 7. Assemble incremental update bytes with exact xref offsets
     var appendParts = [];
@@ -321,8 +415,15 @@ var PdfTemplateService = (function () {
     }
 
     appendObj(pageObjId, updatedPageDict);
-    appendObj(resObjId, updatedResDict);
-    appendObj(fontObjId, updatedFontDict);
+    if (resEntry.kind === 'indirect') {
+      appendObj(resObjId, updatedResDict);
+    }
+    if (fontEntry.kind === 'indirect' && updatedFontDict) {
+      appendObj(fontObjId, updatedFontDict);
+    }
+    if (xobjEntry.kind === 'indirect' && updatedXobjDict) {
+      appendObj(xobjObjId, updatedXobjDict);
+    }
     appendObj(fontHelvId, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>');
     appendObj(fontHelvBId, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>');
     appendObj(fontTimesBId, '<</Type/Font/Subtype/Type1/BaseFont/Times-Bold/Encoding/WinAnsiEncoding>>');
